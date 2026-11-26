@@ -11,3 +11,4 @@ data/
 web/node_modules/
 web/dist/
 jarvis/web_dist/
+web/tsconfig.tsbuildinfo
