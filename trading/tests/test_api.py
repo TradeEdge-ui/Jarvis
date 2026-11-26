@@ -123,6 +123,33 @@ def test_manual_order_goes_through_risk_engine(client):
     assert client.get("/api/trades").json()["trades"][0]["exit_reason"] == "close"
 
 
+
+def test_position_protection_edits_are_partial_and_keep_a_stop(client):
+    inject(client, "ETH-USD", 1700.0)
+    r = post(client, "/api/orders", {"symbol": "ETH-USD", "side": "buy", "qty": 2, "stop_loss": 1650, "take_profit": 1800})
+    assert r.status_code == 200, r.text
+    url = "/api/portfolio/positions/ETH-USD/protection"
+
+    def levels():
+        p = client.get("/api/portfolio").json()["positions"][0]
+        return p["stop_loss"], p["take_profit"]
+
+    r = client.patch(url, json={"stop_loss": 1660}, headers=csrf(client))          # move only the stop
+    assert r.status_code == 200 and r.json() == {"ok": True, "stop_loss": 1660, "take_profit": 1800}
+    assert levels() == (1660, 1800)                                              # target untouched
+    assert client.patch(url, json={"take_profit": 1820}, headers=csrf(client)).status_code == 200
+    assert levels() == (1660, 1820)
+    r = client.patch(url, json={"stop_loss": None}, headers=csrf(client))
+    assert r.status_code == 422 and "not removed" in r.text                       # a stop is mandatory
+    assert client.patch(url, json={"take_profit": 1650}, headers=csrf(client)).status_code == 422   # below price
+    assert client.patch(url, json={}, headers=csrf(client)).status_code == 422
+    assert client.patch(url, json={"take_profit": None}, headers=csrf(client)).status_code == 200   # remove target
+    assert levels() == (1660, None)
+    assert client.patch("/api/portfolio/positions/BTC-USD/protection", json={"stop_loss": 1}, headers=csrf(client)).status_code == 404
+    entries = client.get("/api/audit").json()["entries"]
+    changes = [e for e in entries if e["action"] == "position.protection"]
+    assert len(changes) == 3 and changes[0]["details"]["take_profit"] == [1820, None]
+
 def test_voice_assistant_deterministic_flow(client):
     inject(client, "BTC-USD", 60500.0)
     r = post(client, "/api/voice/command", {"text": "Jarvis, what's the price of bitcoin?"}).json()

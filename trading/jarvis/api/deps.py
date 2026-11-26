@@ -25,7 +25,7 @@ def get_app(request: Request) -> AppState:
 def client_ip(request: Request | WebSocket) -> str:
     app: AppState = request.app.state.jarvis
     peer = request.client.host if request.client else "unknown"
-    if peer in app.config.trusted_proxy_set:
+    if app.config.is_trusted_proxy(peer):
         fwd = request.headers.get("x-forwarded-for")
         if fwd:
             return fwd.split(",")[0].strip()
@@ -39,8 +39,8 @@ def origin_ok(request: Request | WebSocket) -> bool:
     app: AppState = request.app.state.jarvis
     origin = origin.rstrip("/")
     host = request.headers.get("host", "")
-    scheme = request.headers.get("x-forwarded-proto") if (request.client and request.client.host in
-                                                           app.config.trusted_proxy_set) else None
+    scheme = request.headers.get("x-forwarded-proto") if (request.client and
+                                                           app.config.is_trusted_proxy(request.client.host)) else None
     scheme = scheme or request.url.scheme.replace("ws", "http")
     own = {f"{scheme}://{host}", f"https://{host}", f"http://{host}"} if not app.config.is_production else {f"https://{host}"}
     if origin in own or origin in app.config.origin_allowlist:

@@ -1,0 +1,52 @@
+# Production-style stack: JARVIS + PostgreSQL + Caddy (automatic HTTPS via Let's Encrypt).
+#   cp .env.example .env   # fill in JARVIS_DOMAIN, JARVIS_SECRET_KEY, POSTGRES_PASSWORD, admin bootstrap ...
+#   docker compose up -d --build
+services:
+  jarvis:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      JARVIS_ENV: production
+      JARVIS_DATABASE_URL: postgresql+asyncpg://jarvis:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/jarvis
+      JARVIS_PUBLIC_URL: https://${JARVIS_DOMAIN:?set JARVIS_DOMAIN}
+      JARVIS_TRUSTED_PROXIES: "*"
+    volumes:
+      - jarvis-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    expose: ["8000"]
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jarvis
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jarvis -d jarvis"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      JARVIS_DOMAIN: ${JARVIS_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [jarvis]
+
+volumes:
+  jarvis-data:
+  pg-data:
+  caddy-data:
+  caddy-config:

@@ -1,6 +1,7 @@
 """Contract tests for the broker sandboxes, built from the documented OANDA v20 and Alpaca v2 response shapes.
 (Live verification needs the owner's practice/paper keys — see docs/TESTING.md.)"""
 import json
+import re
 
 import httpx
 import pytest
@@ -85,6 +86,30 @@ async def test_oanda_rejection_is_reported(sm, no_network):
     r = await b.place_order(OrderRequest("EUR_USD", "sell", 1000, stop_loss=1.2, take_profit=1.0))
     assert not r.ok and "INSUFFICIENT_MARGIN" in r.message
 
+
+
+async def test_oanda_protection_update_sets_both_orders(sm, no_network):
+    """PUT /trades/{id}/orders carries the new stop and target; a removed target is sent as null (OANDA cancels it)."""
+    no_network.get(f"{OANDA}/summary").respond(200, json={"account": {"lastTransactionID": "1"}})
+    no_network.get(f"{OANDA}/openTrades").respond(200, json={"trades": [
+        {"id": "6357", "instrument": "XAU_USD", "currentUnits": "3", "price": "2650.125"},
+        {"id": "6360", "instrument": "EUR_USD", "currentUnits": "-1000", "price": "1.08500"}], "lastTransactionID": "6400"})
+    bodies = []
+
+    def put(request: httpx.Request):
+        bodies.append((request.url.path.rsplit("/", 2)[-2], json.loads(request.content)))
+        return httpx.Response(200, json={"lastTransactionID": "6401"})
+    no_network.put(url__regex=re.escape(OANDA) + r"/trades/\d+/orders").mock(side_effect=put)
+    b = OandaPracticeBroker(sm, InstrumentRegistry(oanda=True), "t", "tok", "101-001-1234567-001")
+    await b.start()
+    assert await b.update_protection("XAU_USD", 2620.0, 2760.0)
+    assert bodies[-1] == ("6357", {"stopLoss": {"price": "2620.00", "timeInForce": "GTC"},
+                                   "takeProfit": {"price": "2760.00", "timeInForce": "GTC"}})
+    assert await b.update_protection("XAU_USD", 2630.0, None)
+    assert bodies[-1][1]["takeProfit"] is None and bodies[-1][1]["stopLoss"]["price"] == "2630.00"
+    assert not await b.update_protection("GBP_USD", 1.3, None)       # no open trade on that instrument
+    assert len(bodies) == 2
+    await b.close()
 
 async def test_alpaca_bracket_order_fill(sm, no_network):
     sent = {}

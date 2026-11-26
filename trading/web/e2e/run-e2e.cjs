@@ -15,7 +15,9 @@ async function step(name, fn) {
 
 (async () => {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // E2E_IGNORE_HTTPS=1 for staging behind a self-signed certificate (e.g. Caddy `tls internal`)
+  const tlsOpts = process.env.E2E_IGNORE_HTTPS ? { ignoreHTTPSErrors: true } : {};
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...tlsOpts });
   const page = await ctx.newPage();
   const consoleErrors = [];
   page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
@@ -76,7 +78,7 @@ async function step(name, fn) {
       await page.getByText("Saved: mode").waitFor();
       await page.getByText(`mode: ${target}`).waitFor({ timeout: 10000 });
     });
-    await step("manual paper order through the risk engine, then close", async () => {
+    await step("manual paper order through the risk engine, edit its stop and target, then close", async () => {
       // A symbol closed at a loss in the last 30 min is (correctly) blocked by the loss-cooldown check, so a re-run
       // tries the next instrument. Any other rejection fails the test.
       let traded = null;
@@ -103,6 +105,16 @@ async function step(name, fn) {
       if (!traded) fail("every candidate instrument was in loss cooldown");
       await page.goto(base + "/portfolio");
       await page.locator("td", { hasText: traded }).first().waitFor();
+      // move the stop up and remove the target with the position editor; check the server state
+      await page.click(`button[aria-label="Edit stop and target for ${traded}"]`);
+      const slInput = page.locator('input[aria-label="Stop-loss price"]');
+      const newSl = parseFloat((parseFloat(await slInput.inputValue()) * 1.005).toPrecision(8));
+      await slInput.fill(String(newSl));
+      await page.fill('input[aria-label="Take-profit price"]', "");
+      await page.click('form button:has-text("Save")');
+      await slInput.waitFor({ state: "detached", timeout: 10000 });
+      const pos = await page.evaluate(async (s) => (await (await fetch("/api/portfolio")).json()).positions.find((x) => x.symbol === s), traded);
+      if (!pos || Math.abs(pos.stop_loss - newSl) > newSl * 1e-6 || pos.take_profit !== null) fail("protection edit not applied: " + JSON.stringify(pos));
       page.once("dialog", (d) => d.accept());
       await page.click('button:has-text("Close")');
       await page.getByText("No open positions").waitFor({ timeout: 15000 });
@@ -116,7 +128,7 @@ async function step(name, fn) {
       await page.getByText(/Chain intact: \d+ entries verified/).waitFor();
     });
     await step("mobile layout: bottom navigation and voice dock", async () => {
-      const m = await browser.newContext({ ...devices["Pixel 7"] });
+      const m = await browser.newContext({ ...devices["Pixel 7"], ...tlsOpts });
       await m.addCookies(await ctx.cookies());
       const mp = await m.newPage();
       await mp.goto(base + "/");
@@ -128,7 +140,10 @@ async function step(name, fn) {
       if (overflow) fail("horizontal overflow on mobile");
       await m.close();
     });
-    const unexpected = consoleErrors.filter((e) => !/401|status of 4\d\d/.test(e));
+    // With a self-signed staging certificate Chromium refuses to fetch the service-worker script (even with
+    // ignoreHTTPSErrors); that cannot happen with a real certificate, so it is only exempted in that mode.
+    const unexpected = consoleErrors.filter((e) => !/401|status of 4\d\d/.test(e) &&
+      !(process.env.E2E_IGNORE_HTTPS && /SSL certificate error occurred when fetching the script/.test(e)));
     await step("no unexpected console errors or CSP violations", async () => {
       if (unexpected.length) fail(unexpected.join(" | "));
     });

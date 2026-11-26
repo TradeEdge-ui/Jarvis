@@ -54,7 +54,9 @@ def cmd_create_user(args) -> int:
     password = args.password or getpass.getpass("password (min 12 chars): ")
 
     async def run(cfg, sm, auth):
+        from jarvis.core.audit import AuditLog
         u = await auth.create_user(args.username, password, args.role)
+        await AuditLog(sm).record("system", "cli", "user.create", target=u.username, details={"role": u.role})
         print(f"created user {u.username} ({u.role})")
     try:
         asyncio.run(_with_db(run))
@@ -74,7 +76,9 @@ def cmd_set_password(args) -> int:
             u = (await s.execute(select(User).where(User.username == args.username))).scalar()
         if u is None:
             raise ValueError("no such user")
+        from jarvis.core.audit import AuditLog
         await auth.set_password(u.id, password)
+        await AuditLog(sm).record("system", "cli", "user.password_reset", target=u.username)
         print(f"password updated for {u.username}; all their sessions were revoked")
     try:
         asyncio.run(_with_db(run))

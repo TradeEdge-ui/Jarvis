@@ -1,0 +1,11 @@
+# Caddy obtains and renews a TLS certificate for {$JARVIS_DOMAIN} automatically (ports 80/443 must reach this host).
+{$JARVIS_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy jarvis:8000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	log {
+		output stdout
+		format console
+	}
+}

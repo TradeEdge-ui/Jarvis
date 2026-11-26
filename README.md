@@ -7,6 +7,10 @@ through **permissioned tools**, **verifies** what it did, and tells you the trut
 > [`docs/STATUS.md`](docs/STATUS.md) lists, section by section of the spec, what is built, what is tested and how,
 > and what is not built yet. Read it before trusting anything.
 
+> **Also in this repository:** [`trading/`](trading/README.md) holds **JARVIS**, a separate, self-contained
+> multi-agent paper-trading command center (15 agents, live market data, paper and broker-sandbox execution only,
+> phone PWA with push and voice). It has its own install, tests, CI workflow and docs.
+
 ## What works today
 
 ```text

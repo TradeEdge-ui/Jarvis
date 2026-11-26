@@ -1,0 +1,43 @@
+# Fly.io (always-on machine + volume). From the trading/ directory:
+#   1. edit `app` below to a unique name, then:  fly apps create <app>
+#   2. fly volumes create jarvis_data --size 3 --region sin -a <app>
+#   3. fly secrets set -a <app> JARVIS_SECRET_KEY="$(python3 -c 'import secrets;print(secrets.token_urlsafe(48))')" \
+#        JARVIS_PUBLIC_URL=https://<app>.fly.dev JARVIS_ADMIN_USERNAME=owner JARVIS_ADMIN_PASSWORD='<12+ chars>'
+#   4. fly deploy --config deploy/fly.toml
+# `dockerfile` is resolved relative to this file; the build context is the directory you run `fly deploy` from.
+app = "jarvis-trading"
+primary_region = "sin"
+
+[build]
+  dockerfile = "../Dockerfile"
+
+[env]
+  JARVIS_ENV = "production"
+  JARVIS_DATA_DIR = "/data"
+  JARVIS_TRUSTED_PROXIES = "*"
+
+[mounts]
+  source = "jarvis_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"      # agents must run 24/7
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+    hard_limit = 250
+
+[[http_service.checks]]
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "40s"
+  method = "GET"
+  path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

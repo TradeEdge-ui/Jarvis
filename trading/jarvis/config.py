@@ -165,17 +165,34 @@ class Config(BaseSettings):
             out |= {"http://localhost:5173", "http://127.0.0.1:5173"}
         return out
 
-    @property
-    def trusted_proxy_set(self) -> set[str]:
-        return {p.strip() for p in self.trusted_proxies.split(",") if p.strip()}
+    def is_trusted_proxy(self, ip: str | None) -> bool:
+        """X-Forwarded-* headers are honoured only from these peers ('*', exact IPs or CIDR networks)."""
+        import ipaddress
+        if not ip:
+            return False
+        for entry in (p.strip() for p in self.trusted_proxies.split(",")):
+            if not entry:
+                continue
+            if entry == "*":
+                return True
+            try:
+                if ipaddress.ip_address(ip) in ipaddress.ip_network(entry, strict=False):
+                    return True
+            except ValueError:
+                if ip == entry:
+                    return True
+        return False
 
     def production_problems(self) -> list[str]:
         """Configuration mistakes that make a public deployment unsafe."""
         problems = []
         if not self.is_production:
             return problems
-        if not self.secret_key:
+        secret = self.secret_key.get_secret_value() if self.secret_key else ""
+        if not secret:
             problems.append("JARVIS_SECRET_KEY is not set")
+        elif len(secret) < 32 or secret.lower().startswith("change"):
+            problems.append("JARVIS_SECRET_KEY is too weak (use 32+ random characters)")
         if not self.public_url:
             problems.append("JARVIS_PUBLIC_URL is not set (needed for origin checks and push)")
         elif not self.public_url.startswith("https://"):

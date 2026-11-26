@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Clock, ShieldCheck, X, XCircle } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, Clock, Pencil, ShieldCheck, X, XCircle } from "lucide-react";
+import { Fragment, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { del, get, post } from "../lib/api";
+import { del, get, patch, post } from "../lib/api";
 import { ago, dt, money, pct, price, qty, signColor, until } from "../lib/format";
 import { useLive } from "../lib/store";
 import type { Approval, Decision, Position } from "../lib/types";
@@ -74,10 +74,34 @@ export function PositionsTable({ positions, compact }: { positions: Position[]; 
   const user = useLive((s) => s.user);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [form, setForm] = useState({ sl: "", tp: "" });
+  const canTrade = !!user && user.role !== "viewer";
   const close = async (sym: string) => {
     if (!confirm(`Close the ${sym} position at market?`)) return;
     setBusy(sym); setErr(null);
     try { await post(`/portfolio/positions/${sym}/close`); } catch (e) { setErr(e); } finally { setBusy(null); }
+  };
+  const startEdit = (p: Position) => {
+    setErr(null);
+    setEditing(`${p.broker}-${p.symbol}`);
+    setForm({ sl: p.stop_loss != null ? String(p.stop_loss) : "", tp: p.take_profit != null ? String(p.take_profit) : "" });
+  };
+  const saveEdit = async (p: Position) => {
+    const sl = Number(form.sl);
+    const tp = form.tp.trim() === "" ? null : Number(form.tp);
+    if (!(sl > 0) || (tp !== null && !(tp > 0))) {
+      setErr(new Error("Enter a positive stop-loss price. Leave the target empty to remove it."));
+      return;
+    }
+    setBusy(p.symbol); setErr(null);
+    try {
+      const r = await patch<{ stop_loss: number; take_profit: number | null }>(`/portfolio/positions/${p.symbol}/protection`,
+        { stop_loss: sl, take_profit: tp });
+      useLive.setState((s) => ({ positions: s.positions.map((x) => (x.symbol === p.symbol && x.broker === p.broker
+        ? { ...x, stop_loss: r.stop_loss, take_profit: r.take_profit } : x)) }));
+      setEditing(null);
+    } catch (e) { setErr(e); } finally { setBusy(null); }
   };
   if (!positions.length) return <Empty icon={<ShieldCheck className="h-7 w-7" />} title="No open positions" hint="Agents open paper positions when a strategy signal passes the evidence gate, risk checks and your approval policy." />;
   return (
@@ -87,7 +111,8 @@ export function PositionsTable({ positions, compact }: { positions: Position[]; 
         <thead><tr><th>Symbol</th><th>Side</th><th className="text-right">Qty</th><th className="text-right">Entry</th><th className="text-right">Mark</th><th className="text-right">P&amp;L</th>{!compact && <th className="text-right">Stop</th>}{!compact && <th className="text-right">Target</th>}{!compact && <th>Strategy</th>}<th /></tr></thead>
         <tbody>
           {positions.map((p) => (
-            <tr key={`${p.broker}-${p.symbol}`}>
+            <Fragment key={`${p.broker}-${p.symbol}`}>
+            <tr>
               <td><Link to={`/markets/${p.symbol}`} className="font-semibold text-slate-100 hover:text-cyan-200">{p.symbol}</Link><div className="text-[10px] text-slate-500">{p.broker}</div></td>
               <td><Badge tone={p.side === "long" ? "green" : "red"}>{p.side}</Badge></td>
               <td className="num text-right">{qty(Math.abs(p.qty))}</td>
@@ -97,8 +122,31 @@ export function PositionsTable({ positions, compact }: { positions: Position[]; 
               {!compact && <td className="num text-right text-rose-300">{price(p.stop_loss)}</td>}
               {!compact && <td className="num text-right text-emerald-300">{price(p.take_profit)}</td>}
               {!compact && <td className="text-xs text-slate-400">{p.strategy ?? "—"}</td>}
-              <td className="text-right">{user?.role !== "viewer" && <button className="btn-ghost px-2 py-1 text-xs" disabled={busy === p.symbol} onClick={() => close(p.symbol)}>Close</button>}</td>
+              <td className="whitespace-nowrap text-right">{canTrade && <>
+                {!compact && <button className="btn-ghost mr-1 px-2 py-1 text-xs" aria-label={`Edit stop and target for ${p.symbol}`}
+                  disabled={busy === p.symbol} onClick={() => (editing === `${p.broker}-${p.symbol}` ? setEditing(null) : startEdit(p))}>
+                  <Pencil className="h-3.5 w-3.5" /></button>}
+                <button className="btn-ghost px-2 py-1 text-xs" disabled={busy === p.symbol} onClick={() => close(p.symbol)}>Close</button>
+              </>}</td>
             </tr>
+            {editing === `${p.broker}-${p.symbol}` && (
+              <tr className="bg-white/[0.02]">
+                <td colSpan={10}>
+                  <form className="flex flex-wrap items-end gap-3 py-1" onSubmit={(e) => { e.preventDefault(); void saveEdit(p); }}>
+                    <label className="text-xs text-slate-400">Stop-loss
+                      <input className="input mt-1 w-32 py-1.5" inputMode="decimal" aria-label="Stop-loss price" value={form.sl}
+                        onChange={(e) => setForm({ ...form, sl: e.target.value })} /></label>
+                    <label className="text-xs text-slate-400">Target <span className="text-slate-600">(empty = none)</span>
+                      <input className="input mt-1 w-32 py-1.5" inputMode="decimal" aria-label="Take-profit price" value={form.tp}
+                        onChange={(e) => setForm({ ...form, tp: e.target.value })} /></label>
+                    <button type="submit" className="btn-primary py-1.5 text-xs" disabled={busy === p.symbol}>Save</button>
+                    <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setEditing(null)}>Cancel</button>
+                    <span className="text-[11px] text-slate-500">Mark {price(p.market_price)}. The stop can be moved, not removed. Checked against the live price and audited.</span>
+                  </form>
+                </td>
+              </tr>
+            )}
+            </Fragment>
           ))}
         </tbody>
       </table>

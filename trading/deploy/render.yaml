@@ -1,0 +1,40 @@
+# Render blueprint: an always-on Docker web service with a persistent disk.
+# Dashboard → New → Blueprint → pick this repository and set the blueprint path to trading/deploy/render.yaml.
+# Paths below are relative to the repository root.
+services:
+  - type: web
+    name: jarvis-trading
+    runtime: docker
+    dockerContext: ./trading
+    dockerfilePath: ./trading/Dockerfile
+    buildFilter:
+      paths: ["trading/**"]
+    # A paid instance: free instances sleep when idle, which would stop the agents.
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: jarvis-data
+      mountPath: /data
+      sizeGB: 3
+    envVars:
+      # Render routes traffic to $PORT; the image listens on 8000.
+      - key: PORT
+        value: "8000"
+      - key: JARVIS_ENV
+        value: production
+      - key: JARVIS_DATA_DIR
+        value: /data
+      # Render's proxy terminates TLS and sets X-Forwarded-*; the container is not reachable any other way.
+      - key: JARVIS_TRUSTED_PROXIES
+        value: "*"
+      - key: JARVIS_SECRET_KEY
+        generateValue: true
+      # https://<service>.onrender.com or your custom domain
+      - key: JARVIS_PUBLIC_URL
+        sync: false
+      - key: JARVIS_ADMIN_USERNAME
+        sync: false
+      - key: JARVIS_ADMIN_PASSWORD
+        sync: false
+      - key: JARVIS_TIMEZONE
+        sync: false

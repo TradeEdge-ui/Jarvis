@@ -151,6 +151,7 @@ class Broker(ABC):
         return False
 
     async def update_protection(self, symbol: str, stop_loss: float | None, take_profit: float | None) -> bool:
+        """Set the position's protection to exactly these levels (None = no such order). False if unsupported."""
         return False
 
     async def sync(self) -> None:

@@ -206,3 +206,25 @@ async def test_supervisor_restarts_a_crashing_loop(app):
     await asyncio.sleep(0.3)
     assert Flaky.calls == n                                             # paused: no cycles
     await sup.stop()
+
+
+# ----------------------------------------------------------------------------- deployment configuration
+def test_trusted_proxy_matching(tmp_path):
+    from tests.conftest import make_config
+    cfg = make_config(tmp_path, trusted_proxies="127.0.0.1, 10.0.0.0/8")
+    assert cfg.is_trusted_proxy("127.0.0.1") and cfg.is_trusted_proxy("10.20.30.40")
+    assert not cfg.is_trusted_proxy("192.168.1.5") and not cfg.is_trusted_proxy(None)
+    assert not cfg.is_trusted_proxy("not-an-ip")
+    assert make_config(tmp_path, trusted_proxies="*").is_trusted_proxy("203.0.113.7")
+
+
+def test_production_refuses_unsafe_configuration(tmp_path):
+    from tests.conftest import make_config
+    weak = make_config(tmp_path, env="production", secret_key="change-me", public_url="http://jarvis.example.com")
+    problems = " | ".join(weak.production_problems())
+    assert "too weak" in problems and "https://" in problems and "Secure flag" in problems
+    good = make_config(tmp_path, env="production", secret_key="k" * 8 + "Qx7_v2Lm9pZr4TbW1yNc8sHd3fGj6uKe",
+                       public_url="https://jarvis.example.com")
+    assert good.production_problems() == []
+    assert make_config(tmp_path, env="production", secret_key=None, public_url="https://x.example.com"
+                       ).production_problems() == ["JARVIS_SECRET_KEY is not set"]

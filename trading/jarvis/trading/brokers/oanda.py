@@ -192,11 +192,11 @@ class OandaPracticeBroker(ExternalBroker):
         for t in trades:
             if t["instrument"] != symbol:
                 continue
-            body = {}
+            # Sets the complete protection state: an omitted order is left alone by OANDA, null cancels it.
+            body: dict = {"takeProfit": {"price": _fmt(take_profit, inst.price_increment), "timeInForce": "GTC"}
+                          if take_profit else None}
             if stop_loss:
                 body["stopLoss"] = {"price": _fmt(stop_loss, inst.price_increment), "timeInForce": "GTC"}
-            if take_profit:
-                body["takeProfit"] = {"price": _fmt(take_profit, inst.price_increment), "timeInForce": "GTC"}
             await self.http.request("PUT", self._p(f"/trades/{t['id']}/orders"), content=json.dumps(body), retries=0)
             ok = True
         return ok

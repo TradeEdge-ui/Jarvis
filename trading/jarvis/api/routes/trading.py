@@ -158,22 +158,32 @@ async def close_position(symbol: str, request: Request, user: AuthContext = Depe
 
 @router.patch("/portfolio/positions/{symbol}/protection")
 async def protection(symbol: str, body: ProtectionBody, request: Request, user: AuthContext = Depends(trader)):
+    """Move the stop-loss and/or take-profit of an open position. Omitted fields stay as they are; the stop-loss can be
+    moved but never removed; ``"take_profit": null`` removes the target."""
     app = get_app(request)
     _inst(app, symbol)
     pos = next((p for p in await app.router.positions() if p.symbol == symbol), None)
     if pos is None:
         raise HTTPException(404, "no open position")
+    sent = body.model_fields_set
+    if not sent:
+        raise HTTPException(422, "send stop_loss and/or take_profit")
+    if "stop_loss" in sent and body.stop_loss is None:
+        raise HTTPException(422, "every position keeps a stop-loss: it can be moved but not removed")
     px = app.market.price(symbol) or pos.avg_price
     long_ = pos.qty > 0
-    if body.stop_loss is not None and ((long_ and body.stop_loss >= px) or (not long_ and body.stop_loss <= px)):
+    sl = body.stop_loss if "stop_loss" in sent else pos.stop_loss
+    tp = body.take_profit if "take_profit" in sent else pos.take_profit
+    if "stop_loss" in sent and ((long_ and sl >= px) or (not long_ and sl <= px)):
         raise HTTPException(422, f"stop-loss must be {'below' if long_ else 'above'} the current price {px}")
-    if body.take_profit is not None and ((long_ and body.take_profit <= px) or (not long_ and body.take_profit >= px)):
+    if "take_profit" in sent and tp is not None and ((long_ and tp <= px) or (not long_ and tp >= px)):
         raise HTTPException(422, f"take-profit must be {'above' if long_ else 'below'} the current price {px}")
-    ok = await app.router.update_protection(symbol, body.stop_loss, body.take_profit)
+    if not await app.router.update_protection(symbol, sl, tp):
+        raise HTTPException(409, f"{pos.broker} does not support changing the stops of an open position")
     await app.audit.record("user", user.username, "position.protection", target=symbol,
-                           details={"stop_loss": body.stop_loss, "take_profit": body.take_profit, "ok": ok},
+                           details={"stop_loss": [pos.stop_loss, sl], "take_profit": [pos.take_profit, tp]},
                            ip=client_ip(request))
-    return {"ok": ok}
+    return {"ok": True, "stop_loss": sl, "take_profit": tp}
 
 
 # ----------------------------------------------------------------------------- orders & trades
