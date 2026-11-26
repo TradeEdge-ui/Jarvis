@@ -58,7 +58,7 @@ function SettingsForm({ group, defs, values, readOnly }: { group: string; defs: 
   const [err, setErr] = useState<unknown>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const qc = useQueryClient();
-  useEffect(() => setDraft(values), [values]);
+  useEffect(() => { setDraft(values); }, [values]);
   const changed = defs.filter((d) => JSON.stringify(draft[d.key]) !== JSON.stringify(values[d.key]));
   const save = async () => {
     setBusy(true); setErr(null); setSaved(null);
@@ -99,7 +99,7 @@ function WatchlistEditor({ value, readOnly }: { value: string[]; readOnly: boole
   const [sel, setSel] = useState<string[]>(value);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
-  useEffect(() => setSel(value), [value]);
+  useEffect(() => { setSel(value); }, [value]);
   const save = async () => { setBusy(true); setErr(null); try { await put("/settings/trading", { watchlist: sel }); } catch (e) { setErr(e); } finally { setBusy(false); } };
   return (
     <div className="space-y-3">

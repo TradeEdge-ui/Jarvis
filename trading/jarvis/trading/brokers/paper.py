@@ -312,15 +312,16 @@ class PaperBroker(Broker):
                 row.initial_risk *= (abs(row.quantity) - closing) / abs(row.quantity)
             row.quantity += d * -1 * closing
             remaining = qty - closing
-            if abs(row.quantity) < EPS:
+            if remaining > EPS:
+                # flipped through zero: reuse the row (a delete + insert in one flush can violate the
+                # unique (broker, symbol) constraint because the unit of work may order the INSERT first)
+                rem_fee = fee - exit_fee
+                signed_rem = remaining if side == "buy" else -remaining
+                _open(row, signed_rem, price, rem_fee, now, req)
+                acct.cash -= signed_rem * price + rem_fee
+            elif abs(row.quantity) < EPS:
                 await s.delete(row)
                 row = None
-            if remaining > EPS:
-                rem_fee = fee - exit_fee
-                row = Position(broker=self.name, symbol=inst.symbol)
-                _open(row, remaining if side == "buy" else -remaining, price, rem_fee, now, req)
-                s.add(row)
-                acct.cash -= (remaining if side == "buy" else -remaining) * price + rem_fee
         acct.fees_paid += fee
         acct.updated_at = now
         o.filled_qty = qty

@@ -43,6 +43,10 @@ body {
   z-index: 0;
 }
 
+/* Grid items default to min-width:auto, so a wide scrollable child (chip rows, tables, charts) would force its
+   column wider than a phone screen. Let grid children shrink; their own overflow-x handles the content. */
+.grid > * { min-width: 0; }
+
 @layer components {
   .panel {
     @apply relative rounded-2xl border border-white/[0.07] bg-ink-850/70 shadow-panel backdrop-blur-xl;

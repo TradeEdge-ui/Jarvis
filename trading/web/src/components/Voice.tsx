@@ -122,7 +122,8 @@ export function VoiceOrb({ level, listening, busy, speaking, size = 180, onClick
 
 export function MessageList({ messages, onConfirm, busy, compact }: { messages: VoiceMsg[]; onConfirm: (id: string, accept: boolean) => void; busy: boolean; compact?: boolean }) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth", block: "end" }), [messages.length]);
+  // block body: in current Chromium scrollIntoView returns a Promise, which React would treat as a cleanup
+  useEffect(() => { void end.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages.length]);
   return (
     <div className={cx("space-y-2.5 overflow-y-auto scroll-thin", compact ? "max-h-72" : "")}>
       {messages.length === 0 && <div className="py-6 text-center text-sm text-slate-500">Try “status report”, “what's my P&amp;L”, “analyse ethereum”, or “why did you buy bitcoin”.</div>}

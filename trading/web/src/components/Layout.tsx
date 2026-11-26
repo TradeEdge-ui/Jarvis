@@ -247,7 +247,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const runtime = useLive((s) => s.runtimeActive);
   const loc = useLocation();
   const logout = async () => { try { await post("/auth/logout"); } finally { location.href = "/login"; } };
-  useEffect(() => setDrawer(false), [loc.pathname]);
+  useEffect(() => { setDrawer(false); }, [loc.pathname]);
   return (
     <div className="app-bg app-grid min-h-full">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-60 flex-col border-r border-white/[0.06] bg-ink-950/60 p-4 backdrop-blur-xl lg:flex">
